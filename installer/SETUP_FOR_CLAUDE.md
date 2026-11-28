@@ -1,6 +1,6 @@
 # Set up MC Bridge (instructions for Claude)
 
-Your user wants MC Bridge 0.9.0 installed or upgraded. It has a Forge mod (`mod/`)
+Your user wants MC Bridge {{VERSION}} installed or upgraded. It has a Forge mod (`mod/`)
 and a Python MCP server (`bridge/`) that lets you see their running Minecraft game
 and, on request, control their character. `README.txt` beside this file has the full
 description. The same jar is optional on a server; only set up a server if the user
@@ -22,7 +22,7 @@ section of `README.txt` instead.
 1. Make sure this package is unzipped to a normal folder.
 
 2. Read `install.ps1` so you can tell the user what it changes. It adds
-   `mods/mcbridge-0.9.0.jar` and `mc-bridge/`, and adds an `mc-bridge` entry to
+   `mods/mcbridge-{{VERSION}}.jar` and `mc-bridge/`, and adds an `mc-bridge` entry to
    `<instance>/.mcp.json` (keeping other entries, with a `.bak` of the old file).
 
 3. Find the instance folder: the one holding `mods/`. CurseForge instances are

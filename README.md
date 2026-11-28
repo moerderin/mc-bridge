@@ -6,7 +6,8 @@ crash reports. It can also highlight blocks and, when asked, control the player.
 
 ## Install
 
-1. Download `mc-bridge-0.9.0.zip` from [Releases](../../releases/latest) and unzip it.
+1. Download the `mc-bridge-<version>.zip` file from the
+   [latest release](../../releases/latest) and unzip it.
 2. Close Minecraft and double-click `Install.cmd`, or tell your Claude agent:
    "Read SETUP_FOR_CLAUDE.md and set up MC Bridge for me."
 
@@ -35,5 +36,12 @@ With JDK 17:
 
 The jar is written to `build\libs\`.
 
-The `installer/` scripts run from the unzipped release, where `mod/` and `bridge/`
-sit beside them.
+To make the release zip, run `python scripts/package.py` after the build. The
+`installer/` scripts run from that unzipped package, not from the repository.
+
+## Releases
+
+Every push to `main` builds the mod and publishes a new release tagged
+`v<version>-build.<number>` (see `.github/workflows/release.yml`). To change the
+version, update `mod_version` in `gradle.properties`, `VERSION` in `McBridge.java`
+and `SERVER_INFO` in `bridge/mcbridge_mcp.py`; packaging fails if they differ.

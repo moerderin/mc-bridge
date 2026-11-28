@@ -1,4 +1,4 @@
-MC Bridge 0.9.0
+MC Bridge {{VERSION}}
 ===============
 
 Lets Claude see your running Minecraft game (blocks, entities, inventory,
@@ -27,7 +27,7 @@ Install or upgrade
   4. Start the game and join a world or server.
 
 The installer adds:
-  <instance>\mods\mcbridge-0.9.0.jar
+  <instance>\mods\mcbridge-{{VERSION}}.jar
   <instance>\mc-bridge\
   <instance>\.mcp.json   (other servers in it are kept; old file saved as .bak)
 
@@ -83,7 +83,7 @@ Turn off or remove
   Turn off: create an empty file named DISABLE (no extension) in
   <instance>\mcbridge\. Delete it to turn the bridge back on.
 
-  Remove: close the game, delete mods\mcbridge-0.9.0.jar, the mc-bridge and
+  Remove: close the game, delete mods\mcbridge-{{VERSION}}.jar, the mc-bridge and
   mcbridge folders, and the "mc-bridge" entry in .mcp.json (and in the Claude
   Desktop config if you added it).
 

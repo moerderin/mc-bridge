@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Build mod
+        run: ./gradlew build --no-daemon
+
+      - name: Package
+        run: python3 scripts/package.py
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          cat > notes.md <<EOF
+          Built from ${GITHUB_SHA}.
+
+          Download \`mc-bridge-${version}.zip\`, unzip it, close Minecraft and run \`Install.cmd\`,
+          or tell your Claude agent: "Read SETUP_FOR_CLAUDE.md and set up MC Bridge for me."
+
+          Requires Windows, Minecraft 1.20.1 with Forge 47, and Python 3.10 or newer.
+
+          Read \`README.txt\` in the zip first: player control has no in-game approval, and the
+          optional server mod is permissive by default.
+          EOF
+          # A re-run of the same build replaces its file instead of failing.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "dist/mc-bridge-${version}.zip" --clobber
+          else
+            gh release create "$tag" "dist/mc-bridge-${version}.zip" --target "$GITHUB_SHA" \
+              --title "MC Bridge ${version} (build ${GITHUB_RUN_NUMBER})" --notes-file notes.md --latest
+          fi

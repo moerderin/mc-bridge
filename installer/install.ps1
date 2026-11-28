@@ -7,7 +7,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$jarName = 'mcbridge-0.9.0.jar'
+$jars = @(Get-ChildItem -LiteralPath (Join-Path $here 'mod') -Filter 'mcbridge-*.jar' -ErrorAction SilentlyContinue)
+if ($jars.Count -ne 1) {
+    throw 'Expected one mcbridge jar in the mod folder. Run this from the unzipped release download.'
+}
+$jarName = $jars[0].Name
 $asked = -not $InstanceDir   # started without a folder: a person is at the keyboard
 
 function Test-PythonExe([string]$exe, [string[]]$prefix) {
