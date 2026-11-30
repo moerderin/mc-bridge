@@ -20,13 +20,9 @@ def find(path: str, pattern: str) -> str:
 
 def main() -> None:
     version = find("gradle.properties", r"^mod_version=(\S+)")
-    others = {
-        "McBridge.java": find("src/main/java/dev/mcbridge/McBridge.java", r'VERSION = "([^"]+)"'),
-        "mcbridge_mcp.py": find("bridge/mcbridge_mcp.py", r'"version": "([^"]+)"'),
-    }
-    wrong = {name: v for name, v in others.items() if v != version}
-    if wrong:
-        sys.exit(f"gradle.properties says {version}, but these differ: {wrong}")
+    in_code = find("src/main/java/dev/mcbridge/McBridge.java", r'VERSION = "([^"]+)"')
+    if in_code != version:
+        sys.exit(f"gradle.properties says {version}, but McBridge.java says {in_code}")
 
     jar = ROOT / "build" / "libs" / f"mcbridge-{version}.jar"
     if not jar.is_file():
@@ -37,8 +33,6 @@ def main() -> None:
     out.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(jar, f"{top}/mod/{jar.name}")
-        for name in ("mcbridge_mcp.py", "filetools.py"):
-            z.write(ROOT / "bridge" / name, f"{top}/bridge/{name}")
         for source in sorted((ROOT / "installer").iterdir()):
             text = source.read_text(encoding="utf-8").replace("{{VERSION}}", version)
             # Windows line endings, whatever the build machine uses.

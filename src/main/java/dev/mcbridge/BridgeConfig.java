@@ -10,6 +10,7 @@ final class BridgeConfig {
     static final ForgeConfigSpec SPEC;
     static final ForgeConfigSpec CLIENT_SPEC;
     static final ForgeConfigSpec.BooleanValue REQUIRE_APPROVAL;
+    static final ForgeConfigSpec.BooleanValue SETUP_CLAUDE;
     static final ForgeConfigSpec.BooleanValue ENABLED;
     static final ForgeConfigSpec.BooleanValue ALLOW_NON_OPS;
     static final ForgeConfigSpec.IntValue NON_OP_RANGE;
@@ -50,6 +51,9 @@ final class BridgeConfig {
                         "changes a file on a server. false lets the AI do all of these at once, with your permissions,",
                         "for example to run a bot.")
                 .define("requireApproval", true);
+        SETUP_CLAUDE = c.comment("Add the MC Bridge MCP server to <instance>/.mcp.json (used by Claude Code) when the game",
+                        "starts. false leaves that file alone.")
+                .define("setUpClaude", true);
         CLIENT_SPEC = c.build();
     }
 

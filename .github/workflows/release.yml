@@ -44,7 +44,7 @@ jobs:
           Download \`mc-bridge-${version}.zip\`, unzip it, close Minecraft and run \`Install.cmd\`,
           or tell your Claude agent: "Read SETUP_FOR_CLAUDE.md and set up MC Bridge for me."
 
-          Requires Windows, Minecraft 1.20.1 with Forge 47, and Python 3.10 or newer.
+          Requires Windows and Minecraft 1.20.1 with Forge 47. The jar alone is enough to install it.
 
           Read \`README.txt\` in the zip first: player control has no in-game approval, and the
           optional server mod is permissive by default.

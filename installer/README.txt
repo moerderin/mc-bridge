@@ -5,43 +5,67 @@ Lets Claude see your running Minecraft game (blocks, entities, inventory,
 recipes, quests, AE2 screens, screenshots, logs and crash reports), highlight
 blocks for you and, when you ask, control your character.
 
-Two parts:
-  mod\     a Forge mod for your game. Optional on servers (see below).
-  bridge\  the MCP server (Python) that Claude talks to.
+It is one file: a Forge mod that also contains the MCP server Claude talks
+to. The server runs on the Java that runs your game; nothing else is needed.
+The mod is optional on servers (see below).
 
 You need
 --------
   - Windows
   - Minecraft 1.20.1 with Forge 47 (made with Forge 47.4.28)
-  - Python 3.10 or newer: https://www.python.org/downloads/
   - Claude Code, or the Claude Desktop app
 
 Install or upgrade
 ------------------
-  1. Close Minecraft.
-  2. Unzip this whole folder somewhere. Do not run it from inside the zip.
-  3. Double-click Install.cmd and pick your modpack when asked. If an older MC
-     Bridge is installed it asks before moving it to mc-bridge\old-mods.
-     If Windows warns about a downloaded file, read install.ps1 first if you
-     want to see what it does.
-  4. Start the game and join a world or server.
+  1. Close Minecraft and Claude.
+  2. Put mod\mcbridge-{{VERSION}}.jar in your modpack's mods folder and delete any
+     older mcbridge jar there. Or unzip this whole folder and double-click
+     Install.cmd, which does the same (it moves an older jar to
+     mcbridge\old-mods). If Windows warns about a downloaded file, read
+     install.ps1 first if you want to see what it does.
+  3. Start the game and join a world or server.
 
-The installer adds:
-  <instance>\mods\mcbridge-{{VERSION}}.jar
-  <instance>\mc-bridge\
-  <instance>\.mcp.json   (other servers in it are kept; old file saved as .bak)
+When the game starts, the mod writes these on your computer (never on a
+server):
+  <instance>\mcbridge\mcp-launcher.jar  what Claude starts
+  <instance>\mcbridge\mcp-<version>-<code>.jar
+                                        a copy of the mod: the MCP server
+  <instance>\mcbridge\gson-<code>.jar   a library it needs
+  <instance>\mcbridge\mcp-current.txt   which of these the launcher uses
+  <instance>\mcbridge\claude_desktop_config_snippet.json
+  <instance>\.mcp.json                  the "mc-bridge" entry (other servers
+                                        in it are kept; the old file is saved
+                                        as .mcp.json.bak)
+You may change the "mc-bridge" entry, for example its memory limit: the mod
+only corrects the launcher path, and the Java path if that program is gone. To
+keep the mod away from .mcp.json, set "setUpClaude = false" in
+<instance>\config\mcbridge-client.toml. An "mc-bridge" entry that starts
+something else is left alone.
+
+Coming from 0.10.0 or older: .mcp.json is updated for you, and the mc-bridge
+folder can be deleted. Python is no longer used.
 
 Connect Claude
 --------------
 Claude Code:
-  Open Claude Code in your instance folder. Approve the "mc-bridge" server when
-  asked. Then ask: "check the game status".
+  Start the game once first. Then open Claude Code in your instance folder and
+  approve the "mc-bridge" server when asked. Then ask: "check the game status".
 
 Claude Desktop:
   Settings > Developer > Edit Config. Copy the "mc-bridge" entry from
-  <instance>\mc-bridge\claude_desktop_config_snippet.json into "mcpServers".
-  If the config has no "mcpServers" yet, add the whole block inside the outer
-  braces. Save, then quit Claude Desktop completely and reopen it.
+  <instance>\mcbridge\claude_desktop_config_snippet.json into "mcpServers",
+  replacing an older one. If the config has no "mcpServers" yet, add the whole
+  block inside the outer braces. Save, then quit Claude Desktop completely and
+  reopen it.
+
+After an update
+---------------
+Start the game, then restart Claude. Until then Claude keeps running the old
+server; "check the game status" says so. The configuration stays the same, also
+for Claude Desktop. Old copies are removed once nothing uses them.
+
+If the instance path holds a ";" or characters your Windows language cannot
+show, the server only works with Claude Code opened in the instance folder.
 
 What it can do to your game
 ---------------------------
@@ -92,8 +116,7 @@ Server file access (off by default)
   - The old file is copied to <server>\mcbridge-backups\ first, and every file
     request that reaches the server is written to its log. Delete old backups
     yourself.
-  - Off limits: changing MC Bridge's settings, jar, scripts, .mcp.json or
-    backups, the logs folder, and anything in the mcbridge token folder. Only
+  - Off limits: changing MC Bridge's settings, jar, .mcp.json or backups, the logs folder, and anything in the mcbridge token folder. Only
     level 4 may change ops.json. Someone who can edit scripts or startup files
     could still get around these limits. Nothing outside the server folder is reachable.
     Links that lead outside it are refused.
@@ -114,8 +137,8 @@ Turn off or remove
   Turn off: create an empty file named DISABLE (no extension) in
   <instance>\mcbridge\. Delete it to turn the bridge back on.
 
-  Remove: close the game, delete mods\mcbridge-{{VERSION}}.jar, the mc-bridge and
-  mcbridge folders, and the "mc-bridge" entry in .mcp.json (and in the Claude
+  Remove: close the game and Claude, delete mods\mcbridge-{{VERSION}}.jar, the
+  mcbridge folder, and the "mc-bridge" entry in .mcp.json (and in the Claude
   Desktop config if you added it).
 
 Problems
@@ -123,6 +146,6 @@ Problems
   "MC Bridge files not found"  Start the game once with the mod installed.
   "Cannot reach the game"      The game must be running.
   available=false              The server does not have the mod.
-  Server missing in Claude     Restart Claude. Check that the Python path in
-                               .mcp.json still exists.
-  Moved the instance folder    Run Install.cmd again.
+  Server missing in Claude     Start the game once, then restart Claude. Search
+                               logs\latest.log for "MC Bridge".
+  Moved the instance folder    Start the game once, then restart Claude.

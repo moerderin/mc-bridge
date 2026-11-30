@@ -10,11 +10,14 @@ folder.
 
 1. Download the `mc-bridge-<version>.zip` file from the
    [latest release](../../releases/latest) and unzip it.
-2. Close Minecraft and double-click `Install.cmd`, or tell your Claude agent:
-   "Read SETUP_FOR_CLAUDE.md and set up MC Bridge for me."
+2. Close Minecraft and double-click `Install.cmd` (or copy the jar in `mod/` into
+   your `mods` folder yourself), or tell your Claude agent: "Read
+   SETUP_FOR_CLAUDE.md and set up MC Bridge for me."
+3. Start the game once, then start Claude. The jar contains the MCP server; the
+   mod sets it up when the game starts.
 
-Requirements: Windows, Minecraft 1.20.1 with Forge 47, Python 3.10 or newer, and
-Claude Code or Claude Desktop.
+Requirements: Windows, Minecraft 1.20.1 with Forge 47, and Claude Code or Claude
+Desktop.
 
 **Read [installer/README.txt](installer/README.txt) first.** It covers what the
 tools can do to your game (player control has no in-game approval), what is sent to
@@ -26,7 +29,8 @@ file access.
 | Path | Contents |
 |---|---|
 | `src/` | Forge mod (Java) |
-| `bridge/` | MCP server (Python, standard library only) |
+| `src/main/java/dev/mcbridge/mcp/` | MCP server. Runs outside the game: JDK and Gson only |
+| `src/main/resources/mcbridge-mcp/tools.json` | Names, descriptions and schemas of the tools |
 | `installer/` | Installer and instructions shipped in the release zip |
 
 ## Build
@@ -46,5 +50,5 @@ To make the release zip, run `python scripts/package.py` after the build. The
 
 Every push to `main` builds the mod and publishes a new release tagged
 `v<version>-build.<number>` (see `.github/workflows/release.yml`). To change the
-version, update `mod_version` in `gradle.properties`, `VERSION` in `McBridge.java`
-and `SERVER_INFO` in `bridge/mcbridge_mcp.py`; packaging fails if they differ.
+version, update `mod_version` in `gradle.properties` and `VERSION` in
+`McBridge.java`; packaging fails if they differ.
