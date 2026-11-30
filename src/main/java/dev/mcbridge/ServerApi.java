@@ -38,9 +38,10 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * What the server answers. Every operation here only reads: nothing changes the world, a network or a
- * crafting job, and no command is run. By default every player may read everything; the server config
- * can limit non-ops. Must only be called on the server thread.
+ * What the server answers. Nothing here changes the world, a network or a crafting job, and no command
+ * is run. By default every player may read everything; the server config can limit non-ops. The only
+ * writes are the file operations in ServerEditor, which are off by default and for ops only. Must only
+ * be called on the server thread.
  */
 final class ServerApi {
     private static final long MIN_GAP_MS = 500;
@@ -53,7 +54,7 @@ final class ServerApi {
 
     static JsonObject handle(ServerPlayer player, String op, JsonObject args) {
         boolean isOp = player.hasPermissions(BridgeConfig.OP_LEVEL.get());
-        if (op.equals("status")) return status(isOp);
+        if (op.equals("status")) return status(isOp, mayEditFiles(player));
         checkAccess(player, isOp);
         return switch (op) {
             case "ae2" -> ae2(player, isOp, args);
@@ -65,13 +66,35 @@ final class ServerApi {
         };
     }
 
-    /** True for operations that read server files; those run off the server thread. */
+    /** True for operations that use server files; those run off the server thread. */
     static boolean isFileOp(String op) {
-        return op.equals("log") || op.equals("crash_list") || op.equals("crash_read");
+        return op.equals("log") || op.equals("crash_list") || op.equals("crash_read") || isEditorOp(op);
+    }
+
+    /** True for the op-only operations on any file in the server folder. */
+    static boolean isEditorOp(String op) {
+        return op.equals("file_list") || op.equals("file_read") || op.equals("file_edit") || op.equals("file_write");
+    }
+
+    private static boolean mayEditFiles(ServerPlayer player) {
+        return BridgeConfig.ENABLED.get() && BridgeConfig.FILE_ACCESS.get()
+                && player.hasPermissions(Math.max(BridgeConfig.OP_LEVEL.get(), BridgeConfig.FILE_ACCESS_LEVEL.get()));
     }
 
     /** Permission check for file operations. */
-    static void checkFileAccess(ServerPlayer player) {
+    static void checkFileAccess(ServerPlayer player, String op) {
+        if (isEditorOp(op)) {
+            if (!BridgeConfig.ENABLED.get()) throw new IllegalArgumentException("MC Bridge is switched off on this server");
+            if (!BridgeConfig.FILE_ACCESS.get()) {
+                throw new IllegalArgumentException("file access is switched off on this server (fileAccess in "
+                        + "mcbridge-server.toml)");
+            }
+            if (!mayEditFiles(player)) {
+                throw new IllegalArgumentException("your permission level is too low for file access on this server");
+            }
+            checkAccess(player, true);
+            return;
+        }
         boolean isOp = player.hasPermissions(BridgeConfig.OP_LEVEL.get());
         if (!isOp && !BridgeConfig.NON_OP_LOGS.get()) {
             throw new IllegalArgumentException("only ops may read logs and crash reports on this server");
@@ -257,7 +280,7 @@ final class ServerApi {
         }
     }
 
-    private static JsonObject status(boolean isOp) {
+    private static JsonObject status(boolean isOp, boolean canEdit) {
         JsonObject o = new JsonObject();
         o.addProperty("version", McBridge.VERSION);
         o.addProperty("enabled", BridgeConfig.ENABLED.get());
@@ -270,7 +293,7 @@ final class ServerApi {
                 BridgeConfig.ENABLED.get() && (isOp || (BridgeConfig.ALLOW_NON_OPS.get() && BridgeConfig.NON_OP_LOGS.get())));
         o.addProperty("you_can_read_block_data",
                 BridgeConfig.ENABLED.get() && (isOp || (BridgeConfig.ALLOW_NON_OPS.get() && BridgeConfig.NON_OP_BLOCK_DATA.get())));
-        o.addProperty("server_changes_allowed", false);
+        o.addProperty("you_can_edit_files", canEdit);
         return o;
     }
 

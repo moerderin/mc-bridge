@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
 /**
  * Sends commands as the logged-in player and returns the chat replies. Known read-only commands are
  * sent directly. Every other command is treated as a cheat and is sent only after the player clicks
- * Yes on an in-game confirmation screen. No HTTP request can give that approval.
+ * Yes on an in-game confirmation screen, unless the player set requireApproval = false in their client
+ * config. No HTTP request can give that approval or change that setting.
  */
 final class CommandRunner {
     /** Longest command the 1.20.1 command packet carries. */
@@ -90,7 +91,8 @@ final class CommandRunner {
         try {
             checkRateLimit();
             boolean cheat = needsApproval(cmd);
-            if (cheat) {
+            boolean ask = cheat && BridgeConfig.REQUIRE_APPROVAL.get();
+            if (ask) {
                 String refusal = askPlayer("MC Bridge: allow this cheat command?", "/" + cmd);
                 if (refusal != null) {
                     JsonObject o = new JsonObject();
@@ -101,14 +103,14 @@ final class CommandRunner {
                 }
             }
             JsonObject o = send(cmd);
-            o.addProperty("approved_in_game", cheat);
+            o.addProperty("approved_in_game", ask);
             return o;
         } finally {
             BUSY.set(false);
         }
     }
 
-    /** Sends a chat message as the player, only after they approve it on screen. */
+    /** Sends a chat message as the player, after they approve it on screen if approval is on. */
     static JsonObject chat(String raw) throws Exception {
         String message = validate(raw == null ? null : raw.trim());
         if (raw.trim().startsWith("/")) {
@@ -122,7 +124,7 @@ final class CommandRunner {
             checkRateLimit();
             JsonObject o = new JsonObject();
             o.addProperty("message", message);
-            String refusal = askPlayer("MC Bridge: send this chat message?", message);
+            String refusal = ask("MC Bridge: send this chat message?", message);
             o.addProperty("sent", refusal == null);
             if (refusal != null) {
                 o.addProperty("note", refusal);
@@ -142,6 +144,23 @@ final class CommandRunner {
         } finally {
             BUSY.set(false);
         }
+    }
+
+    /** Asks the player about something other than a command. Returns null if approved, otherwise why not. */
+    static String approve(String title, String text) throws Exception {
+        if (!BUSY.compareAndSet(false, true)) {
+            throw new IllegalArgumentException("another command is still running or waiting for approval");
+        }
+        try {
+            return ask(title, text);
+        } finally {
+            BUSY.set(false);
+        }
+    }
+
+    /** Like askPlayer, but approves at once if the player switched approval off. */
+    private static String ask(String title, String text) throws Exception {
+        return BridgeConfig.REQUIRE_APPROVAL.get() ? askPlayer(title, text) : null;
     }
 
     private static void checkRateLimit() {

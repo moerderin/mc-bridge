@@ -24,14 +24,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
- * Local HTTP endpoint for the MCP bridge. Loopback only, bearer-token protected. Read-only except
- * /command, where anything beyond read-only commands needs the player's approval in the game.
+ * Local HTTP endpoint for the MCP bridge. Loopback only, bearer-token protected. Commands beyond
+ * read-only ones, chat and server file changes need the player's approval in the game unless they
+ * switched that off; /control moves the player without asking. The rest only reads.
  * Every touch of game state is queued onto the client main thread.
  */
 public final class BridgeServer {
     private static final int FIRST_PORT = 25599;
     private static final int LAST_PORT = 25609;
     private static final long MAIN_THREAD_TIMEOUT_MS = 3000;
+    private static final int MAX_BODY_BYTES = 256 * 1024;
 
     private static HttpServer server;
     private static Path dir;
@@ -73,7 +75,7 @@ public final class BridgeServer {
         info.addProperty("port", port);
         info.addProperty("pid", ProcessHandle.current().pid());
         Files.writeString(dir.resolve("info.json"), info.toString(), StandardCharsets.UTF_8);
-        McBridge.LOGGER.info("MC Bridge listening on 127.0.0.1:{} (cheat commands need in-game approval). Create mcbridge/DISABLE to switch it off.", port);
+        McBridge.LOGGER.info("MC Bridge listening on 127.0.0.1:{} (in-game approval: see mcbridge-client.toml). Create mcbridge/DISABLE to switch it off.", port);
     }
 
     private static String loadOrCreateToken(Path file) throws IOException {
@@ -103,6 +105,12 @@ public final class BridgeServer {
                 return;
             }
             Map<String, String> q = parseQuery(ex.getRequestURI().getRawQuery());
+            // File text is too long for a URL, so it comes as a form body.
+            if (ex.getRequestMethod().equals("POST")) {
+                byte[] body = ex.getRequestBody().readNBytes(MAX_BODY_BYTES + 1);
+                if (body.length > MAX_BODY_BYTES) throw new IllegalArgumentException("request body too large");
+                q.putAll(parseQuery(new String(body, StandardCharsets.UTF_8)));
+            }
             String path = ex.getRequestURI().getPath();
             JsonObject out;
             switch (path) {
@@ -125,6 +133,10 @@ public final class BridgeServer {
                 case "/server_log" -> out = ServerBridge.read("log", q);
                 case "/server_crash_list" -> out = ServerBridge.read("crash_list", q);
                 case "/server_crash" -> out = ServerBridge.read("crash_read", q);
+                case "/server_file_list" -> out = ServerBridge.file("file_list", q);
+                case "/server_file_read" -> out = ServerBridge.file("file_read", q);
+                case "/server_file_edit" -> out = ServerBridge.file("file_edit", q);
+                case "/server_file_write" -> out = ServerBridge.file("file_write", q);
                 case "/player" -> out = onMain(Inspector::player);
                 case "/block" -> out = onMain(() -> Inspector.block(q));
                 case "/region" -> out = onMain(() -> Inspector.region(q));

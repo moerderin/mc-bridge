@@ -53,6 +53,11 @@ What it can do to your game
   - Commands: a short list of read-only commands is sent right away. Any other
     command shows a Yes/No screen and is sent only if you click Yes.
   - Chat messages also need your Yes.
+  - Changes to server files (see below) also need your Yes.
+  - You can switch all of these screens off, for example to run a bot: set
+    "requireApproval = false" in <instance>\config\mcbridge-client.toml.
+    Claude then does these things at once, with your permissions. Limits on how
+    often commands and chat are sent still apply.
   - Commands run as you, with your server permissions. read_block_entity_full
     needs op.
   - Check that your server's rules allow this kind of mod. Automating your
@@ -62,13 +67,39 @@ Server mod (optional)
 ---------------------
   You can join servers without installing anything on them. Tools whose names
   start with "server_", and read_ae2_network, need the same jar in the server's
-  mods folder (restart the server). They only read.
+  mods folder (restart the server). They only read, unless the server owner
+  switches on file access (below).
 
   Server owners: by default EVERY player with the mod can read any loaded block's
   contents, and the server's logs and crash reports (these can include other
   players' chat, names, commands and positions). To limit non-ops, edit
   <world>\serverconfig\mcbridge-server.toml: allowNonOps, nonOpRange,
   nonOpBlockData, nonOpLogs. "enabled = false" turns the server part off.
+
+Server file access (off by default)
+-----------------------------------
+  Set "fileAccess = true" in <world>\serverconfig\mcbridge-server.toml to let
+  ops list, read, create and change text files anywhere in the server folder.
+  "fileAccessLevel" is the op level needed (default 4).
+
+  - WARNING: this includes scripts, startup files and server.properties with its
+    passwords. Whoever can change them can in effect run code on the server
+    machine. Switch it on only if you trust every op at that level, and whatever
+    AI they connect.
+  - Each change shows a Yes/No screen to the player making it, unless they
+    switched it off. That screen is part of their mod, so the server itself
+    relies only on the op check.
+  - The old file is copied to <server>\mcbridge-backups\ first, and every file
+    request that reaches the server is written to its log. Delete old backups
+    yourself.
+  - Off limits: changing MC Bridge's settings, jar, scripts, .mcp.json or
+    backups, the logs folder, and anything in the mcbridge token folder. Only
+    level 4 may change ops.json. Someone who can edit scripts or startup files
+    could still get around these limits. Nothing outside the server folder is reachable.
+    Links that lead outside it are refused.
+  - Text files only (UTF-8, up to 1 MB). No deleting or renaming. About 30 KB of
+    text per change.
+  - In single player and LAN worlds the "server folder" is your instance folder.
 
 Privacy
 -------

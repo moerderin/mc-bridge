@@ -2,21 +2,28 @@ package dev.mcbridge;
 
 import net.minecraftforge.common.ForgeConfigSpec;
 
-/** Server settings, written to <world>/serverconfig/mcbridge-server.toml. The server alone decides. */
+/**
+ * Server settings, written to <world>/serverconfig/mcbridge-server.toml, where the server alone decides,
+ * and the player's own settings, written to config/mcbridge-client.toml.
+ */
 final class BridgeConfig {
     static final ForgeConfigSpec SPEC;
+    static final ForgeConfigSpec CLIENT_SPEC;
+    static final ForgeConfigSpec.BooleanValue REQUIRE_APPROVAL;
     static final ForgeConfigSpec.BooleanValue ENABLED;
     static final ForgeConfigSpec.BooleanValue ALLOW_NON_OPS;
     static final ForgeConfigSpec.IntValue NON_OP_RANGE;
     static final ForgeConfigSpec.IntValue OP_LEVEL;
     static final ForgeConfigSpec.BooleanValue NON_OP_BLOCK_DATA;
     static final ForgeConfigSpec.BooleanValue NON_OP_LOGS;
+    static final ForgeConfigSpec.BooleanValue FILE_ACCESS;
+    static final ForgeConfigSpec.IntValue FILE_ACCESS_LEVEL;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
-        ENABLED = b.comment("Answer MC Bridge read requests at all.")
+        ENABLED = b.comment("Answer MC Bridge requests at all.")
                 .define("enabled", true);
-        ALLOW_NON_OPS = b.comment("Let players who are not op read through MC Bridge. Nobody can change anything through it.")
+        ALLOW_NON_OPS = b.comment("Let players who are not op read through MC Bridge. They can never change anything through it.")
                 .define("allowNonOps", true);
         NON_OP_RANGE = b.comment("0 lets non-ops read any loaded block in any dimension.",
                         "A higher number limits them to blocks that close to them, in their own dimension.")
@@ -29,7 +36,21 @@ final class BridgeConfig {
         NON_OP_LOGS = b.comment("Let non-ops read the server logs and crash reports. These can show other players'",
                         "chat, names, commands and positions. IPv4 addresses are masked.")
                 .define("nonOpLogs", true);
+        FILE_ACCESS = b.comment("Let ops list, read, create and change text files in the server folder through MC Bridge.",
+                        "This includes configs, scripts and server.properties with its passwords. Whoever can change",
+                        "these files can in effect run code on the server, so only switch it on if you trust every op",
+                        "at the level below.")
+                .define("fileAccess", false);
+        FILE_ACCESS_LEVEL = b.comment("Permission level needed for fileAccess. Never lower than opLevel.")
+                .defineInRange("fileAccessLevel", 4, 2, 4);
         SPEC = b.build();
+
+        ForgeConfigSpec.Builder c = new ForgeConfigSpec.Builder();
+        REQUIRE_APPROVAL = c.comment("Ask with a Yes/No screen before MC Bridge sends a cheat command or a chat message, or",
+                        "changes a file on a server. false lets the AI do all of these at once, with your permissions,",
+                        "for example to run a bot.")
+                .define("requireApproval", true);
+        CLIENT_SPEC = c.build();
     }
 
     private BridgeConfig() {}

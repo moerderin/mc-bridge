@@ -6,6 +6,7 @@ import net.minecraft.Util;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
@@ -13,6 +14,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -28,7 +30,9 @@ import java.util.function.Supplier;
  */
 final class BridgeNet {
     private static final String PROTOCOL = "1";
-    private static final int MAX_REQUEST_CHARS = 4000;
+    private static final int MAX_READ_REQUEST_CHARS = 4000;
+    /** File changes carry text. A packet to the server holds under 32767 bytes in all. */
+    static final int MAX_REQUEST_BYTES = 32_000;
     private static final int MAX_REPLY_CHARS = 262_144;
 
     static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
@@ -52,9 +56,9 @@ final class BridgeNet {
                 (m, buf) -> {
                     buf.writeVarInt(m.id());
                     buf.writeUtf(m.op(), 64);
-                    buf.writeUtf(m.args(), MAX_REQUEST_CHARS);
+                    buf.writeUtf(m.args(), MAX_REQUEST_BYTES);
                 },
-                (FriendlyByteBuf buf) -> new Request(buf.readVarInt(), buf.readUtf(64), buf.readUtf(MAX_REQUEST_CHARS)),
+                (FriendlyByteBuf buf) -> new Request(buf.readVarInt(), buf.readUtf(64), buf.readUtf(MAX_REQUEST_BYTES)),
                 BridgeNet::onRequest,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(1, Reply.class,
@@ -73,26 +77,40 @@ final class BridgeNet {
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
             if (player == null) return;
+            if (!ServerApi.isEditorOp(m.op()) && m.args().length() > MAX_READ_REQUEST_CHARS) {
+                reply(player, m.id(), error("request too large"));
+                return;
+            }
+            String who = player.getGameProfile().getName() + " (" + player.getUUID() + ")";
             if (ServerApi.isFileOp(m.op())) {
-                // Check permission here on the server thread, then read the file off it.
+                // Check permission here on the server thread, then use the file off it.
                 JsonObject refused = answer(() -> {
-                    ServerApi.checkFileAccess(player);
+                    ServerApi.checkFileAccess(player, m.op());
                     return new JsonObject();
                 });
                 if (!refused.get("ok").getAsBoolean()) {
+                    if (ServerApi.isEditorOp(m.op())) audit(who, m.op(), m.args(), refused);
                     reply(player, m.id(), refused);
                     return;
                 }
                 MinecraftServer server = player.server;
+                boolean fullOp = player.hasPermissions(4);
                 Util.ioPool().execute(() -> {
                     JsonObject out = answer(() -> {
                         JsonObject args = JsonParser.parseString(m.args()).getAsJsonObject();
+                        Path root = FMLPaths.GAMEDIR.get();
                         return switch (m.op()) {
                             case "log" -> ServerFiles.log(args);
                             case "crash_list" -> ServerFiles.crashList();
-                            default -> ServerFiles.crashRead(args);
+                            case "crash_read" -> ServerFiles.crashRead(args);
+                            case "file_list" -> ServerEditor.list(root, args);
+                            case "file_read" -> ServerEditor.read(root, args);
+                            case "file_edit" -> ServerEditor.edit(root, args, fullOp);
+                            case "file_write" -> ServerEditor.write(root, args, fullOp);
+                            default -> throw new IllegalArgumentException("unknown operation");
                         };
                     });
+                    if (ServerApi.isEditorOp(m.op())) audit(who, m.op(), m.args(), out);
                     server.execute(() -> reply(player, m.id(), out));
                 });
                 return;
@@ -101,6 +119,26 @@ final class BridgeNet {
                     ServerApi.handle(player, m.op(), JsonParser.parseString(m.args()).getAsJsonObject())));
         });
         ctx.setPacketHandled(true);
+    }
+
+    /** Every file request goes in the server log: who, what, which path and how it ended. */
+    private static void audit(String who, String op, String args, JsonObject out) {
+        String path = "?";
+        try {
+            JsonObject a = JsonParser.parseString(args).getAsJsonObject();
+            if (a.has("path")) path = a.get("path").getAsString();
+        } catch (RuntimeException ignored) {
+            // the error reply already says the request was bad
+        }
+        String result = out.get("ok").getAsBoolean()
+                ? "ok" + (out.has("backup") ? ", backup " + out.get("backup").getAsString() : "")
+                : "failed: " + out.get("error").getAsString();
+        McBridge.LOGGER.info("MC Bridge {} by {} on '{}': {}", oneLine(op), who, oneLine(path), oneLine(result));
+    }
+
+    /** Text from the client must not start a new log line, also not through an error that repeats it. */
+    private static String oneLine(String text) {
+        return text.replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", "?");
     }
 
     /** Runs one operation and turns any failure into an error reply. */

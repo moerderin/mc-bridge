@@ -3,6 +3,8 @@
 An MCP server and Forge mod that let Claude see a running Minecraft 1.20.1 game:
 blocks, entities, inventory, recipes, quests, AE2 screens, screenshots, logs and
 crash reports. It can also highlight blocks and, when asked, control the player.
+On servers that switch it on, ops can also read and change files in the server
+folder.
 
 ## Install
 
@@ -16,7 +18,8 @@ Claude Code or Claude Desktop.
 
 **Read [installer/README.txt](installer/README.txt) first.** It covers what the
 tools can do to your game (player control has no in-game approval), what is sent to
-Claude, and the permissive defaults of the optional server mod.
+Claude, the permissive defaults of the optional server mod, and the risks of its
+file access.
 
 ## Layout
 
