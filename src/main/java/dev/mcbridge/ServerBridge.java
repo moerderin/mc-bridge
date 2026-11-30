@@ -5,8 +5,10 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraftforge.network.NetworkDirection;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -20,7 +22,7 @@ import java.util.concurrent.TimeoutException;
  */
 final class ServerBridge {
     private static final long REPLY_WAIT_MS = 5000;
-    private static final String NO_ANSWER = "the server did not answer";
+    static final String NO_ANSWER = "the server did not answer";
 
     private ServerBridge() {}
 
@@ -119,7 +121,7 @@ final class ServerBridge {
     }
 
     /** Replaces characters that are invisible or could restyle the confirmation screen. */
-    private static String visible(String s) {
+    static String visible(String s) {
         StringBuilder sb = new StringBuilder();
         s.codePoints().forEach(c -> sb.appendCodePoint(
                 c < 0x20 || c == 0x7f || c == 0xa7 || Character.getType(c) == Character.FORMAT ? '?' : c));
@@ -137,7 +139,7 @@ final class ServerBridge {
         }).get("present").getAsBoolean();
     }
 
-    private static JsonObject unavailable() {
+    static JsonObject unavailable() {
         JsonObject o = new JsonObject();
         o.addProperty("available", false);
         o.addProperty("note", "This server does not have the MC Bridge mod. Everything else still works: use "
@@ -160,7 +162,7 @@ final class ServerBridge {
         return o;
     }
 
-    private static JsonObject request(String op, JsonObject args) throws Exception {
+    static JsonObject request(String op, JsonObject args) throws Exception {
         int id = BridgeNet.NEXT_ID.incrementAndGet();
         CompletableFuture<String> reply = new CompletableFuture<>();
         BridgeNet.PENDING.put(id, reply);
@@ -169,13 +171,49 @@ final class ServerBridge {
                 BridgeNet.CHANNEL.sendToServer(new BridgeNet.Request(id, op, args.toString()));
                 return new JsonObject();
             });
-            JsonObject o = JsonParser.parseString(reply.get(REPLY_WAIT_MS, TimeUnit.MILLISECONDS)).getAsJsonObject();
+        } catch (Exception e) {
+            BridgeNet.PENDING.remove(id);
+            throw e;
+        }
+        return await(new Pending(id, reply), REPLY_WAIT_MS);
+    }
+
+    /** A request that has been sent and not yet answered. */
+    record Pending(int id, CompletableFuture<String> reply) {}
+
+    /** The connection to the server we are on, or null if that server does not have the mod. */
+    static Connection connectionWithMod() throws Exception {
+        if (!present()) return null;
+        Connection[] found = new Connection[1];
+        BridgeServer.onMain(() -> {
+            ClientPacketListener listener = Minecraft.getInstance().getConnection();
+            if (listener == null) throw new IllegalArgumentException("not in a world");
+            found[0] = listener.getConnection();
+            return new JsonObject();
+        });
+        return found[0];
+    }
+
+    /** Sends to that connection only, so that nothing meant for one server can reach another. */
+    static Pending post(Connection server, String op, JsonObject args) {
+        if (!server.isConnected()) throw new IllegalArgumentException("disconnected from the server");
+        int id = BridgeNet.NEXT_ID.incrementAndGet();
+        CompletableFuture<String> reply = new CompletableFuture<>();
+        BridgeNet.PENDING.put(id, reply);
+        BridgeNet.CHANNEL.sendTo(new BridgeNet.Request(id, op, args.toString()), server,
+                NetworkDirection.PLAY_TO_SERVER);
+        return new Pending(id, reply);
+    }
+
+    static JsonObject await(Pending pending, long waitMs) throws Exception {
+        try {
+            JsonObject o = JsonParser.parseString(pending.reply().get(waitMs, TimeUnit.MILLISECONDS)).getAsJsonObject();
             if (!o.get("ok").getAsBoolean()) throw new IllegalArgumentException(o.get("error").getAsString());
             return o;
         } catch (TimeoutException e) {
-            throw new IllegalArgumentException(NO_ANSWER + " in " + (REPLY_WAIT_MS / 1000) + "s");
+            throw new IllegalArgumentException(NO_ANSWER + " in " + (waitMs / 1000) + "s");
         } finally {
-            BridgeNet.PENDING.remove(id);
+            BridgeNet.PENDING.remove(pending.id());
         }
     }
 }

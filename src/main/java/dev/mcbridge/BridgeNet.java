@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -40,6 +42,12 @@ final class BridgeNet {
             () -> PROTOCOL,
             NetworkRegistry.acceptMissingOr(PROTOCOL),
             NetworkRegistry.acceptMissingOr(PROTOCOL));
+
+    private static final Executor UPLOADS = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "mcbridge-upload-writer");
+        t.setDaemon(true);
+        return t;
+    });
 
     /** Client side: requests waiting for the server's reply. */
     static final Map<Integer, CompletableFuture<String>> PENDING = new ConcurrentHashMap<>();
@@ -77,7 +85,7 @@ final class BridgeNet {
         ctx.enqueueWork(() -> {
             ServerPlayer player = ctx.getSender();
             if (player == null) return;
-            if (!ServerApi.isEditorOp(m.op()) && m.args().length() > MAX_READ_REQUEST_CHARS) {
+            if (!ServerApi.isEditorOp(m.op()) && !ServerApi.isUploadOp(m.op()) && m.args().length() > MAX_READ_REQUEST_CHARS) {
                 reply(player, m.id(), error("request too large"));
                 return;
             }
@@ -89,13 +97,20 @@ final class BridgeNet {
                     return new JsonObject();
                 });
                 if (!refused.get("ok").getAsBoolean()) {
-                    if (ServerApi.isEditorOp(m.op())) audit(who, m.op(), m.args(), refused);
+                    // Not the pieces: one refused upload would fill the log.
+                    if (ServerApi.isEditorOp(m.op())
+                            || ServerApi.isUploadOp(m.op()) && !m.op().equals("upload_chunk")) {
+                        audit(who, m.op(), m.args(), refused);
+                    }
                     reply(player, m.id(), refused);
                     return;
                 }
                 MinecraftServer server = player.server;
                 boolean fullOp = player.hasPermissions(4);
-                Util.ioPool().execute(() -> {
+                String owner = player.getUUID().toString();
+                // Upload pieces must be handled in the order they came.
+                Executor worker = ServerApi.isUploadOp(m.op()) ? UPLOADS : Util.ioPool();
+                worker.execute(() -> {
                     JsonObject out = answer(() -> {
                         JsonObject args = JsonParser.parseString(m.args()).getAsJsonObject();
                         Path root = FMLPaths.GAMEDIR.get();
@@ -107,10 +122,18 @@ final class BridgeNet {
                             case "file_read" -> ServerEditor.read(root, args);
                             case "file_edit" -> ServerEditor.edit(root, args, fullOp);
                             case "file_write" -> ServerEditor.write(root, args, fullOp);
+                            case "upload_begin" -> ModUpload.begin(root, owner, args);
+                            case "upload_chunk" -> ModUpload.chunk(owner, args);
+                            case "upload_finish" -> ModUpload.finish(root, owner, args);
+                            case "upload_abort" -> ModUpload.abort(owner);
                             default -> throw new IllegalArgumentException("unknown operation");
                         };
                     });
-                    if (ServerApi.isEditorOp(m.op())) audit(who, m.op(), m.args(), out);
+                    // Pieces that arrive are not worth a line each.
+                    if (ServerApi.isEditorOp(m.op()) || ServerApi.isUploadOp(m.op())
+                            && !(m.op().equals("upload_chunk") && out.get("ok").getAsBoolean())) {
+                        audit(who, m.op(), m.args(), out);
+                    }
                     server.execute(() -> reply(player, m.id(), out));
                 });
                 return;
@@ -123,15 +146,17 @@ final class BridgeNet {
 
     /** Every file request goes in the server log: who, what, which path and how it ended. */
     private static void audit(String who, String op, String args, JsonObject out) {
-        String path = "?";
+        String path = out.has("path") ? out.get("path").getAsString() : "?";
         try {
             JsonObject a = JsonParser.parseString(args).getAsJsonObject();
             if (a.has("path")) path = a.get("path").getAsString();
+            if (a.has("name")) path = "mods/" + a.get("name").getAsString();
         } catch (RuntimeException ignored) {
             // the error reply already says the request was bad
         }
         String result = out.get("ok").getAsBoolean()
-                ? "ok" + (out.has("backup") ? ", backup " + out.get("backup").getAsString() : "")
+                ? "ok" + (op.startsWith("upload_") && out.has("sha256")
+                        ? ", sha256 " + out.get("sha256").getAsString() : "") + (out.has("backup") ? ", backup " + out.get("backup").getAsString() : "")
                 : "failed: " + out.get("error").getAsString();
         McBridge.LOGGER.info("MC Bridge {} by {} on '{}': {}", oneLine(op), who, oneLine(path), oneLine(result));
     }

@@ -19,6 +19,7 @@ final class BridgeConfig {
     static final ForgeConfigSpec.BooleanValue NON_OP_LOGS;
     static final ForgeConfigSpec.BooleanValue FILE_ACCESS;
     static final ForgeConfigSpec.IntValue FILE_ACCESS_LEVEL;
+    static final ForgeConfigSpec.BooleanValue MOD_UPLOAD;
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -44,11 +45,15 @@ final class BridgeConfig {
                 .define("fileAccess", false);
         FILE_ACCESS_LEVEL = b.comment("Permission level needed for fileAccess. Never lower than opLevel.")
                 .defineInRange("fileAccessLevel", 4, 2, 4);
+        MOD_UPLOAD = b.comment("Let players with permission level 4 upload mod jars into the server's mods folder, and replace",
+                        "ones there. A mod can run any code on the server machine, so only switch it on if you trust",
+                        "every such player with that machine.")
+                .define("modUpload", false);
         SPEC = b.build();
 
         ForgeConfigSpec.Builder c = new ForgeConfigSpec.Builder();
-        REQUIRE_APPROVAL = c.comment("Ask with a Yes/No screen before MC Bridge sends a cheat command or a chat message, or",
-                        "changes a file on a server. false lets the AI do all of these at once, with your permissions,",
+        REQUIRE_APPROVAL = c.comment("Ask with a Yes/No screen before MC Bridge sends a cheat command or a chat message, changes",
+                        "a file on a server or uploads a mod to it. false lets the AI do all of these at once, with your permissions,",
                         "for example to run a bot.")
                 .define("requireApproval", true);
         SETUP_CLAUDE = c.comment("Add the MC Bridge MCP server to <instance>/.mcp.json (used by Claude Code) when the game",

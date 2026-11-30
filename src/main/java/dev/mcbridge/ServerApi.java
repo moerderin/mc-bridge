@@ -40,8 +40,8 @@ import java.util.UUID;
 /**
  * What the server answers. Nothing here changes the world, a network or a crafting job, and no command
  * is run. By default every player may read everything; the server config can limit non-ops. The only
- * writes are the file operations in ServerEditor, which are off by default and for ops only. Must only
- * be called on the server thread.
+ * writes are the file operations in ServerEditor and the mod upload in ModUpload, which are off by
+ * default and for ops only. Must only be called on the server thread.
  */
 final class ServerApi {
     private static final long MIN_GAP_MS = 500;
@@ -54,7 +54,7 @@ final class ServerApi {
 
     static JsonObject handle(ServerPlayer player, String op, JsonObject args) {
         boolean isOp = player.hasPermissions(BridgeConfig.OP_LEVEL.get());
-        if (op.equals("status")) return status(isOp, mayEditFiles(player));
+        if (op.equals("status")) return status(isOp, mayEditFiles(player), mayUploadMods(player));
         checkAccess(player, isOp);
         return switch (op) {
             case "ae2" -> ae2(player, isOp, args);
@@ -68,7 +68,19 @@ final class ServerApi {
 
     /** True for operations that use server files; those run off the server thread. */
     static boolean isFileOp(String op) {
-        return op.equals("log") || op.equals("crash_list") || op.equals("crash_read") || isEditorOp(op);
+        return op.equals("log") || op.equals("crash_list") || op.equals("crash_read") || isEditorOp(op)
+                || isUploadOp(op);
+    }
+
+    /** True for the steps of putting a jar in the server's mods folder. */
+    static boolean isUploadOp(String op) {
+        return op.equals("upload_begin") || op.equals("upload_chunk") || op.equals("upload_finish")
+                || op.equals("upload_abort");
+    }
+
+    /** Always level 4: a mod can do anything on the server. */
+    private static boolean mayUploadMods(ServerPlayer player) {
+        return BridgeConfig.ENABLED.get() && BridgeConfig.MOD_UPLOAD.get() && player.hasPermissions(4);
     }
 
     /** True for the op-only operations on any file in the server folder. */
@@ -83,6 +95,18 @@ final class ServerApi {
 
     /** Permission check for file operations. */
     static void checkFileAccess(ServerPlayer player, String op) {
+        if (isUploadOp(op)) {
+            // No rate limit: one upload is thousands of requests.
+            if (!BridgeConfig.ENABLED.get()) throw new IllegalArgumentException("MC Bridge is switched off on this server");
+            if (!BridgeConfig.MOD_UPLOAD.get()) {
+                throw new IllegalArgumentException("mod upload is switched off on this server (modUpload in "
+                        + "mcbridge-server.toml)");
+            }
+            if (!mayUploadMods(player)) {
+                throw new IllegalArgumentException("mod upload needs permission level 4");
+            }
+            return;
+        }
         if (isEditorOp(op)) {
             if (!BridgeConfig.ENABLED.get()) throw new IllegalArgumentException("MC Bridge is switched off on this server");
             if (!BridgeConfig.FILE_ACCESS.get()) {
@@ -280,7 +304,7 @@ final class ServerApi {
         }
     }
 
-    private static JsonObject status(boolean isOp, boolean canEdit) {
+    private static JsonObject status(boolean isOp, boolean canEdit, boolean canUpload) {
         JsonObject o = new JsonObject();
         o.addProperty("version", McBridge.VERSION);
         o.addProperty("enabled", BridgeConfig.ENABLED.get());
@@ -294,6 +318,7 @@ final class ServerApi {
         o.addProperty("you_can_read_block_data",
                 BridgeConfig.ENABLED.get() && (isOp || (BridgeConfig.ALLOW_NON_OPS.get() && BridgeConfig.NON_OP_BLOCK_DATA.get())));
         o.addProperty("you_can_edit_files", canEdit);
+        o.addProperty("you_can_upload_mods", canUpload);
         return o;
     }
 

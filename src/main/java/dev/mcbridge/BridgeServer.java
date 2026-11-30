@@ -137,6 +137,8 @@ public final class BridgeServer {
                 case "/server_file_read" -> out = ServerBridge.file("file_read", q);
                 case "/server_file_edit" -> out = ServerBridge.file("file_edit", q);
                 case "/server_file_write" -> out = ServerBridge.file("file_write", q);
+                case "/server_mod_upload" -> out = ModSender.start(q);
+                case "/server_mod_upload_status" -> out = ModSender.status();
                 case "/player" -> out = onMain(Inspector::player);
                 case "/block" -> out = onMain(() -> Inspector.block(q));
                 case "/region" -> out = onMain(() -> Inspector.region(q));

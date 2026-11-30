@@ -77,7 +77,7 @@ What it can do to your game
   - Commands: a short list of read-only commands is sent right away. Any other
     command shows a Yes/No screen and is sent only if you click Yes.
   - Chat messages also need your Yes.
-  - Changes to server files (see below) also need your Yes.
+  - Changes to server files and mod uploads (see below) also need your Yes.
   - You can switch all of these screens off, for example to run a bot: set
     "requireApproval = false" in <instance>\config\mcbridge-client.toml.
     Claude then does these things at once, with your permissions. Limits on how
@@ -92,13 +92,33 @@ Server mod (optional)
   You can join servers without installing anything on them. Tools whose names
   start with "server_", and read_ae2_network, need the same jar in the server's
   mods folder (restart the server). They only read, unless the server owner
-  switches on file access (below).
+  switches on file access or mod upload (below).
 
   Server owners: by default EVERY player with the mod can read any loaded block's
   contents, and the server's logs and crash reports (these can include other
   players' chat, names, commands and positions). To limit non-ops, edit
   <world>\serverconfig\mcbridge-server.toml: allowNonOps, nonOpRange,
   nonOpBlockData, nonOpLogs. "enabled = false" turns the server part off.
+
+Server mod upload (off by default)
+----------------------------------
+  Set "modUpload = true" in <world>\serverconfig\mcbridge-server.toml to let
+  players with permission level 4 send a mod jar from their computer into the
+  server's mods folder, and replace one there.
+
+  - WARNING: a mod can run any code on the server machine. Switch this on only
+    if you trust every level 4 player, and whatever AI they connect, with that
+    machine.
+  - Each upload shows a Yes/No screen to the player, unless they switched it
+    off. The server itself relies only on the permission check.
+  - Restart the server for the mod to load. Dependencies and versions are not
+    checked, so a wrong jar can stop the server from starting.
+  - A replaced jar is moved to <server>\mcbridge-backups\. A jar that provides a
+    mod already installed is refused unless it replaces that file. There is no
+    delete.
+  - A server on Windows locks the jars it has loaded, so replacing one fails
+    there and changes nothing. Adding a new mod works.
+  - MC Bridge's own jar cannot be uploaded or replaced. Up to 128 MB per jar.
 
 Server file access (off by default)
 -----------------------------------

@@ -234,6 +234,9 @@ final class ServerEditor {
         if (name.startsWith("mcbridge") && name.endsWith(".jar")) {
             throw new IllegalArgumentException("the MC Bridge mod cannot be changed through MC Bridge");
         }
+        if (name.startsWith(ModUpload.PART_PREFIX)) {
+            throw new IllegalArgumentException("a mod upload in progress cannot be changed");
+        }
         if (rel.getName(0).toString().equalsIgnoreCase(BACKUPS)) {
             throw new IllegalArgumentException("backups are read-only");
         }
