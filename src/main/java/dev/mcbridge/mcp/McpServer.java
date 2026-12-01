@@ -19,6 +19,7 @@ import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * The MCP server that Claude starts: newline-delimited JSON-RPC 2.0 on stdin and stdout (the MCP
@@ -32,12 +33,16 @@ import java.nio.file.Path;
  */
 public final class McpServer {
     private static final String DEFAULT_PROTOCOL = "2024-11-05";
+    /** MCP versions this server can speak, newest first. It uses only tools, which all of them share. */
+    private static final List<String> PROTOCOLS = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
     private static final Gson COMPACT = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private static final Gson PRETTY =
             new GsonBuilder().disableHtmlEscaping().serializeNulls().setPrettyPrinting().create();
 
     private final Tools tools;
     private final PrintStream out;
+    /** While a batch is handled, its replies collect here instead of going out one by one. */
+    private JsonArray batch;
 
     private McpServer(Tools tools, PrintStream out) {
         this.tools = tools;
@@ -64,29 +69,52 @@ public final class McpServer {
     }
 
     private void receive(String line) {
-        JsonObject message;
+        JsonElement parsed;
         try {
-            message = JsonParser.parseString(line).getAsJsonObject();
-        } catch (JsonParseException | IllegalStateException e) {
+            parsed = JsonParser.parseString(line);
+        } catch (JsonParseException e) {
             replyError(JsonNull.INSTANCE, -32700, "parse error");
             return;
         }
-        handle(message);
+        if (parsed.isJsonObject()) {
+            handle(parsed.getAsJsonObject());
+            return;
+        }
+        if (!parsed.isJsonArray() || parsed.getAsJsonArray().isEmpty()) {
+            replyError(JsonNull.INSTANCE, -32600, "invalid request");
+            return;
+        }
+        // A batch, which MCP 2025-03-26 requires: the replies go out as one array, and nothing goes
+        // out when every message in it was a notification.
+        JsonArray replies = new JsonArray();
+        batch = replies;
+        try {
+            for (JsonElement e : parsed.getAsJsonArray()) {
+                if (e.isJsonObject()) handle(e.getAsJsonObject());
+                else replyError(JsonNull.INSTANCE, -32600, "invalid request");
+            }
+        } finally {
+            batch = null;
+        }
+        if (!replies.isEmpty()) print(replies);
     }
 
     private void handle(JsonObject message) {
         String method = text(message.get("method"));
         JsonElement id = message.get("id");
-        boolean wantsReply = id != null && !id.isJsonNull();
-        if (id == null) id = JsonNull.INSTANCE;
+        // A message without an id is a notification, such as notifications/initialized: JSON-RPC
+        // allows no reply to it, so it is not carried out either.
+        if (id == null || id.isJsonNull()) return;
         JsonObject params = message.get("params") instanceof JsonObject p ? p : new JsonObject();
 
         switch (method == null ? "" : method) {
             case "initialize" -> {
                 JsonObject result = new JsonObject();
-                JsonElement protocol = params.get("protocolVersion");
-                if (protocol == null) result.addProperty("protocolVersion", DEFAULT_PROTOCOL);
-                else result.add("protocolVersion", protocol);
+                // The client's version when this server speaks it, else the newest this server
+                // speaks; the client then decides whether it can go on.
+                String asked = text(params.get("protocolVersion"));
+                String protocol = asked == null ? DEFAULT_PROTOCOL : PROTOCOLS.contains(asked) ? asked : PROTOCOLS.get(0);
+                result.addProperty("protocolVersion", protocol);
                 JsonObject capabilities = new JsonObject();
                 capabilities.add("tools", new JsonObject());
                 result.add("capabilities", capabilities);
@@ -103,10 +131,7 @@ public final class McpServer {
                 reply(id, result);
             }
             case "tools/call" -> callTool(id, params);
-            default -> {
-                // Notifications (no id), such as notifications/initialized, need no reply.
-                if (wantsReply) replyError(id, -32601, "method not found: " + method);
-            }
+            default -> replyError(id, -32601, "method not found: " + method);
         }
     }
 
@@ -172,6 +197,11 @@ public final class McpServer {
         message.addProperty("jsonrpc", "2.0");
         message.add("id", id);
         message.add(field, value);
+        if (batch != null) batch.add(message);
+        else print(message);
+    }
+
+    private void print(JsonElement message) {
         out.print(COMPACT.toJson(message) + "\n");
         out.flush();
     }
