@@ -21,8 +21,10 @@ import java.util.regex.Pattern;
  * plain Java, so it must use nothing from Minecraft or Forge: only the JDK and Gson.
  */
 final class Util {
-    private static final Pattern IPV4 =
-            Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b", Pattern.UNICODE_CHARACTER_CLASS);
+    // Four dotted numbers, except inside a .jar file name such as jei-1.20.1-forge-15.56.0.205.jar,
+    // where they are a mod version.
+    private static final Pattern IPV4 = Pattern.compile(
+            "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b(?![\\w.+-]*\\.jar\\b)", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern LINE_BREAK = Pattern.compile("\\R");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
