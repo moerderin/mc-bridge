@@ -181,9 +181,13 @@ final class ServerApi {
         BlockPos a = new BlockPos(requiredInt(args, "x1"), requiredInt(args, "y1"), requiredInt(args, "z1"));
         BlockPos b = new BlockPos(requiredInt(args, "x2"), requiredInt(args, "y2"), requiredInt(args, "z2"));
         BoundingBox box = BoundingBox.fromCorners(a, b);
-        long volume = (long) box.getXSpan() * box.getYSpan() * box.getZSpan();
-        if (box.getXSpan() > MAX_REGION_VOLUME || box.getYSpan() > MAX_REGION_VOLUME
-                || box.getZSpan() > MAX_REGION_VOLUME || volume > MAX_REGION_VOLUME) {
+        // Spans in long: getXSpan() is an int and goes negative for a box wider than 2^31,
+        // which passed this check and let BlockPos.betweenClosed walk up to ~2^31 positions.
+        long xSpan = (long) box.maxX() - box.minX() + 1;
+        long ySpan = (long) box.maxY() - box.minY() + 1;
+        long zSpan = (long) box.maxZ() - box.minZ() + 1;
+        if (xSpan > MAX_REGION_VOLUME || ySpan > MAX_REGION_VOLUME
+                || zSpan > MAX_REGION_VOLUME || xSpan * ySpan * zSpan > MAX_REGION_VOLUME) {
             throw new IllegalArgumentException("region too large: max " + MAX_REGION_VOLUME + " blocks");
         }
         ServerLevel level = level(player, isOp, args);
@@ -197,18 +201,26 @@ final class ServerApi {
         JsonArray entities = new JsonArray();
         int unloaded = 0;
         boolean truncated = false;
-        for (BlockPos p : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
-            if (level.isOutsideBuildHeight(p) || !level.hasChunk(p.getX() >> 4, p.getZ() >> 4)) {
-                unloaded++;
-                continue;
-            }
-            BlockState state = level.getBlockState(p);
-            if (state.isAir()) continue;
-            String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            counts.merge(id, 1, Integer::sum);
-            if (level.getBlockEntity(p) != null) {
-                if (entities.size() < MAX_REGION_ENTITIES) entities.add(id + " at " + p.toShortString());
-                else truncated = true;
+        // Own loop with long counters, not BlockPos.betweenClosed: mods replace that iterator
+        // (Collections of Optimizations 5.4 uses ++x > maxX, which never ends at Integer.MAX_VALUE).
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (long x = box.minX(); x <= box.maxX(); x++) {
+            for (long y = box.minY(); y <= box.maxY(); y++) {
+                for (long z = box.minZ(); z <= box.maxZ(); z++) {
+                    p.set((int) x, (int) y, (int) z);
+                    if (level.isOutsideBuildHeight(p) || !level.hasChunk(p.getX() >> 4, p.getZ() >> 4)) {
+                        unloaded++;
+                        continue;
+                    }
+                    BlockState state = level.getBlockState(p);
+                    if (state.isAir()) continue;
+                    String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                    counts.merge(id, 1, Integer::sum);
+                    if (level.getBlockEntity(p) != null) {
+                        if (entities.size() < MAX_REGION_ENTITIES) entities.add(id + " at " + p.toShortString());
+                        else truncated = true;
+                    }
+                }
             }
         }
         JsonObject o = new JsonObject();
