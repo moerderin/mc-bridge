@@ -42,7 +42,8 @@ final class Inspector {
     private static final int MAX_RECIPES = 50;
     private static final int MAX_ALTERNATIVES = 8;
     private static final int MAX_HOW_TO_MAKE = 60;
-    private static final int MAX_WHAT_USES = 60;
+    private static final int DEFAULT_WHAT_USES = 60;
+    private static final int MAX_WHAT_USES = 200;
     private static final int MAX_STACK_NBT_CHARS = 2000;
     private static final int MAX_TOOLTIP_LINES = 40;
     private static final int MAX_INFO_TAGS = 30;
@@ -177,14 +178,8 @@ final class Inspector {
             String type = String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType()));
             if (typeFilter != null && !type.contains(typeFilter)) continue;
 
-            ItemStack result = ItemStack.EMPTY;
-            try {
-                result = r.getResultItem(ra);
-            } catch (Throwable ignored) {
-                // some modded recipe types cannot report a result item
-            }
-            String outId = result.isEmpty() ? null : itemId(result);
-            if (outputFilter != null && (outId == null || !outId.contains(outputFilter))) continue;
+            java.util.List<ModRecipes.Output> outputs = ModRecipes.outputs(r, ra);
+            if (outputFilter != null && outputs.stream().noneMatch(out -> itemId(out.stack()).contains(outputFilter))) continue;
 
             boolean inputMatch = inputFilter == null;
             JsonArray ingredients = new JsonArray();
@@ -196,13 +191,19 @@ final class Inspector {
                 skipped++;
                 continue;
             }
+            java.util.List<ItemStack[]> inputs = new java.util.ArrayList<>();
             for (Ingredient ing : ingList) {
-                ItemStack[] items;
                 try {
-                    items = ing.getItems();
+                    inputs.add(ing.getItems());
                 } catch (Throwable t) {
-                    items = new ItemStack[0];
+                    inputs.add(new ItemStack[0]);
                 }
+            }
+            if (ingList.isEmpty()) {
+                // Mekanism keeps its item inputs out of getIngredients().
+                for (ModRecipes.Input in : ModRecipes.extraInputs(r)) inputs.add(in.items().toArray(new ItemStack[0]));
+            }
+            for (ItemStack[] items : inputs) {
                 JsonArray alts = new JsonArray();
                 for (int i = 0; i < items.length; i++) {
                     String id = itemId(items[i]);
@@ -220,12 +221,7 @@ final class Inspector {
             JsonObject e = new JsonObject();
             e.addProperty("id", String.valueOf(r.getId()));
             e.addProperty("type", type);
-            if (outId != null) {
-                JsonObject out = new JsonObject();
-                out.addProperty("item", outId);
-                out.addProperty("count", result.getCount());
-                e.add("output", out);
-            }
+            putOutputs(e, outputs);
             e.add("ingredients", ingredients);
             results.add(e);
         }
@@ -325,13 +321,14 @@ final class Inspector {
         boolean truncated = false;
         int skipped = 0;
         for (Recipe<?> r : lvl.getRecipeManager().getRecipes()) {
-            ItemStack result;
-            try {
-                result = r.getResultItem(ra);
-            } catch (Throwable t) {
-                continue; // some modded recipe types cannot report a result item
+            ModRecipes.Output result = null;
+            for (ModRecipes.Output out : ModRecipes.outputs(r, ra)) {
+                if (out.stack().getItem() == target) {
+                    result = out;
+                    break;
+                }
             }
-            if (result.isEmpty() || result.getItem() != target) continue;
+            if (result == null) continue;
             if (recipes.size() >= MAX_HOW_TO_MAKE) {
                 truncated = true;
                 break;
@@ -364,11 +361,27 @@ final class Inspector {
                     if (alts.size() > 0) readable++;
                 }
             }
+            if (ingList.isEmpty()) {
+                // Mekanism keeps its item inputs out of getIngredients(); its JSON form has the amount.
+                for (ModRecipes.Input in : ModRecipes.extraInputs(r)) {
+                    try {
+                        ingredients.add(in.json());
+                        readable++;
+                    } catch (Throwable t) {
+                        java.util.List<ItemStack> items = in.items();
+                        JsonArray alts = new JsonArray();
+                        for (int i = 0; i < items.size() && i < MAX_ALTERNATIVES; i++) alts.add(itemId(items.get(i)));
+                        ingredients.add(alts);
+                        if (alts.size() > 0) readable++;
+                    }
+                }
+            }
 
             JsonObject e = new JsonObject();
             e.addProperty("id", r.getId().toString());
             e.addProperty("type", type);
-            e.addProperty("output_count", result.getCount());
+            e.addProperty("output_count", result.stack().getCount());
+            if (result.chance() < 1) e.addProperty("output_chance", result.chance());
             e.add("ingredients", ingredients);
             if (readable == 0) {
                 e.addProperty("inputs_incomplete", true);
@@ -438,25 +451,39 @@ final class Inspector {
         return o;
     }
 
-    /** Recipes in the client's recipe list that accept the given item (tags included) as an input. */
+    /**
+     * Recipes in the client's recipe list that accept the given item (tags included) as an input,
+     * sorted by recipe id and paged with offset and limit. by_type counts every match, not just the page.
+     */
     static JsonObject whatUses(Map<String, String> q) {
         Item target = resolveItem(q.get("item"));
         ItemStack want = new ItemStack(target);
+        int limit = q.get("limit") == null ? DEFAULT_WHAT_USES : Math.max(1, Math.min(MAX_WHAT_USES, intArg(q, "limit")));
+        int offset = q.get("offset") == null ? 0 : Math.max(0, intArg(q, "offset"));
         ClientLevel lvl = level();
         RegistryAccess ra = lvl.registryAccess();
 
-        JsonArray recipes = new JsonArray();
+        java.util.List<Recipe<?>> matched = new java.util.ArrayList<>();
         Map<String, Integer> byType = new TreeMap<>();
-        boolean truncated = false;
         int skipped = 0;
         for (Recipe<?> r : lvl.getRecipeManager().getRecipes()) {
             boolean uses;
             try {
                 uses = false;
-                for (Ingredient ing : r.getIngredients()) {
+                java.util.List<Ingredient> ingList = r.getIngredients();
+                for (Ingredient ing : ingList) {
                     if (ing.test(want)) {
                         uses = true;
                         break;
+                    }
+                }
+                if (ingList.isEmpty()) {
+                    // Mekanism keeps its item inputs out of getIngredients().
+                    for (ModRecipes.Input in : ModRecipes.extraInputs(r)) {
+                        if (in.accepts(want)) {
+                            uses = true;
+                            break;
+                        }
                     }
                 }
             } catch (Throwable t) {
@@ -464,32 +491,29 @@ final class Inspector {
                 continue;
             }
             if (!uses) continue;
-            if (recipes.size() >= MAX_WHAT_USES) {
-                truncated = true;
-                break;
-            }
-            String type = String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType()));
+            matched.add(r);
+            byType.merge(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType())), 1, Integer::sum);
+        }
+        // The recipe list has no fixed order; sort so pages do not overlap.
+        matched.sort(java.util.Comparator.comparing(r -> r.getId().toString()));
+
+        JsonArray recipes = new JsonArray();
+        for (int i = offset; i < matched.size() && recipes.size() < limit; i++) {
+            Recipe<?> r = matched.get(i);
             JsonObject e = new JsonObject();
             e.addProperty("id", r.getId().toString());
-            e.addProperty("type", type);
-            try {
-                ItemStack out = r.getResultItem(ra);
-                JsonObject oo = new JsonObject();
-                oo.addProperty("item", itemId(out));
-                oo.addProperty("count", out.getCount());
-                e.add("output", oo);
-            } catch (Throwable ignored) {
-                // some modded recipe types cannot report a result item
-            }
+            e.addProperty("type", String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(r.getType())));
+            putOutputs(e, ModRecipes.outputs(r, ra));
             recipes.add(e);
-            byType.merge(type, 1, Integer::sum);
         }
         JsonObject t = new JsonObject();
         byType.forEach(t::addProperty);
         JsonObject o = new JsonObject();
         o.addProperty("item", BuiltInRegistries.ITEM.getKey(target).toString());
-        o.addProperty("recipe_count", recipes.size());
-        o.addProperty("truncated", truncated);
+        o.addProperty("total_matched", matched.size());
+        o.addProperty("offset", offset);
+        o.addProperty("returned", recipes.size());
+        o.addProperty("truncated", offset + recipes.size() < matched.size());
         o.addProperty("skipped_unreadable_recipes", skipped);
         o.add("by_type", t);
         o.add("recipes", recipes);
@@ -666,6 +690,24 @@ final class Inspector {
 
     private static String itemId(ItemStack s) {
         return BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
+    }
+
+    /**
+     * The first item output as output and the rest as other_outputs, each with item and count, and
+     * chance when a run makes it only sometimes. Nothing when the recipe makes no item.
+     */
+    private static void putOutputs(JsonObject e, java.util.List<ModRecipes.Output> outputs) {
+        JsonArray others = new JsonArray();
+        for (int i = 0; i < outputs.size(); i++) {
+            ModRecipes.Output out = outputs.get(i);
+            JsonObject o = new JsonObject();
+            o.addProperty("item", itemId(out.stack()));
+            o.addProperty("count", out.stack().getCount());
+            if (out.chance() < 1) o.addProperty("chance", out.chance());
+            if (i == 0) e.add("output", o);
+            else others.add(o);
+        }
+        if (others.size() > 0) e.add("other_outputs", others);
     }
 
     private static String lower(String s) {

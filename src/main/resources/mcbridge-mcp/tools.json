@@ -84,7 +84,7 @@
   },
   {
     "name": "find_recipes",
-    "description": "Search recipes loaded in the running game. Filters are case-insensitive substrings of item ids (output, input) or recipe type ids. Returns at most 50. Item inputs only; fluid and chemical inputs of modded recipe types are not included.",
+    "description": "Search recipes loaded in the running game. Filters are case-insensitive substrings of item ids (output, input) or recipe type ids. Returns at most 50. An output made only on some runs has a chance (0-1). Item inputs only; fluid and chemical inputs of modded recipe types are not included.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -146,7 +146,7 @@
   },
   {
     "name": "how_to_make",
-    "description": "Every recipe in the running game that produces the given item, with its ingredients (item or tag) and recipe type. Covers only the game's recipe list; machine recipes with their own system, loot, trades and world generation are not included.",
+    "description": "Every recipe in the running game that produces the given item, with its ingredients (item or tag), recipe type and output count; output_chance (0-1) when a run makes the item only sometimes, such as a byproduct. Covers only the game's recipe list; machine recipes with their own system, loot, trades and world generation are not included.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -874,13 +874,21 @@
   },
   {
     "name": "what_uses",
-    "description": "Every recipe in the running game that takes the given item as an input (tags included), with the recipe type and output. Covers only the game's recipe list; fluid and chemical inputs, machine recipes with their own system, loot and trades are not included.",
+    "description": "Every recipe in the running game that takes the given item as an input (tags included), with the recipe type and output (with a chance when a run makes it only sometimes). Sorted by recipe id and paged: limit (max 200, default 60) and offset; total_matched and by_type count every match. Covers only the game's recipe list; fluid and chemical inputs, machine recipes with their own system, loot and trades are not included.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "item": {
           "type": "string",
           "description": "item id, e.g. minecraft:iron_ingot"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "1-200, default 60"
+        },
+        "offset": {
+          "type": "integer",
+          "description": "skip this many results"
         }
       },
       "required": [
