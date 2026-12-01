@@ -21,8 +21,11 @@ import java.util.regex.Pattern;
  * plain Java, so it must use nothing from Minecraft or Forge: only the JDK and Gson.
  */
 final class Util {
-    private static final Pattern IPV4 =
-            Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final String OCTET = "(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d)";
+    // Four numbers of 0-255, but not as part of a version or file name such as jei-1.20.1-forge-15.56.0.205.jar
+    // or 1.2.3.4.5: no letter, digit, _, + or - on either side, no dot before and no dot and digit after.
+    private static final Pattern IPV4 = Pattern.compile(
+            "(?<![\\w.+-])(?:" + OCTET + "\\.){3}" + OCTET + "(?![\\w+-]|\\.\\d)", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern LINE_BREAK = Pattern.compile("\\R");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
