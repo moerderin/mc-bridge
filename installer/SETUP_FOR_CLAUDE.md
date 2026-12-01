@@ -2,8 +2,8 @@
 
 Your user wants MC Bridge {{VERSION}} installed or upgraded. It is one Forge mod jar
 (in `mod/`) that lets you see their running Minecraft game and, on request, control
-their character. The jar also contains the MCP server, which runs on the Java that
-runs the game. `README.txt` beside this file has the full description. The same jar
+their character. The jar also contains the MCP server, which runs on a copy of the
+Java that runs the game. `README.txt` beside this file has the full description. The same jar
 is optional on a server; only set up a server if the user asks, and first read them
 the "Server mod" section of `README.txt`.
 

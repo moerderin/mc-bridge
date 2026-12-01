@@ -22,7 +22,7 @@ import java.nio.file.Path;
 @Mod(McBridge.MODID)
 public class McBridge {
     public static final String MODID = "mcbridge";
-    public static final String VERSION = "0.13.0";
+    public static final String VERSION = "0.13.1";
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public McBridge() {
@@ -56,7 +56,8 @@ public class McBridge {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         // The Java that runs the game; java.exe rather than javaw.exe, which is meant for windows.
         Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
-        for (String message : McpSetup.run(FMLPaths.GAMEDIR.get(), jar, java, BridgeConfig.SETUP_CLAUDE.get())) {
+        // Only Windows keeps a running program's files from being replaced, so only there it needs a copy.
+        for (String message : McpSetup.run(FMLPaths.GAMEDIR.get(), jar, java, windows, BridgeConfig.SETUP_CLAUDE.get())) {
             if (message.startsWith("!")) LOGGER.warn("MC Bridge: {}", message.substring(1));
             else LOGGER.info("MC Bridge: {}", message);
         }

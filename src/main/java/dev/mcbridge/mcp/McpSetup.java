@@ -12,6 +12,7 @@ import dev.mcbridge.McBridge;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -24,6 +25,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.jar.JarFile;
@@ -40,10 +42,12 @@ import java.util.zip.ZipOutputStream;
  * <li>a copy of the mod jar, named after its version and content (the MCP server);</li>
  * <li>the Gson library that is packed in the jar;</li>
  * <li>mcp-current.txt, which names those two;</li>
- * <li>mcp-launcher.jar, which Claude starts and which starts the server named there.</li>
+ * <li>mcp-launcher.jar, which Claude starts and which starts the server named there;</li>
+ * <li>on Windows, a copy of the game's Java (java), which runs the server.</li>
  * </ul>
- * A running server holds its jars open and Windows cannot replace them, so an update adds new files
- * and removes old ones once nothing uses them. Setup also adds the "mc-bridge" entry to the instance's
+ * A running server holds its jars and its Java open and Windows cannot replace them, so an update adds
+ * new files and removes old ones once nothing uses them. Run on the game's own Java, a server that Claude
+ * keeps open would stop the game launcher from updating that Java. Setup also adds the "mc-bridge" entry to the instance's
  * .mcp.json (used by Claude Code), and writes the same entry to a file that Claude Desktop users can
  * copy from.
  */
@@ -64,11 +68,12 @@ public final class McpSetup {
     /**
      * @param instance the game folder
      * @param modJar   the jar this mod was loaded from
-     * @param java     the Java program that is to run the server
+     * @param java     the Java program that runs the game
+     * @param copyJava whether the server is to run on a copy of that Java
      * @param register whether to write the entry into .mcp.json
      * @return messages for the log; those starting with "!" are problems
      */
-    public static List<String> run(Path instance, Path modJar, Path java, boolean register) {
+    public static List<String> run(Path instance, Path modJar, Path java, boolean copyJava, boolean register) {
         List<String> messages = new ArrayList<>();
         Path dir = instance.toAbsolutePath().normalize().resolve("mcbridge");
         Path launcher = dir.resolve(LAUNCHER);
@@ -85,8 +90,10 @@ public final class McpSetup {
         // for a program that starts the server from the instance folder, as Claude Code does.
         boolean relative = !startable(launcher.toString());
         String jar = relative ? "mcbridge/" + LAUNCHER : launcher.toString();
+        // A Java in a folder that Java cannot take as a path might not start, so that one keeps the game's.
+        Path program = copyJava && !relative ? copyJava(dir, java, messages) : java;
         JsonObject entry = new JsonObject();
-        entry.addProperty("command", java.toString());
+        entry.addProperty("command", program.toString());
         JsonArray args = new JsonArray();
         args.add("-Xmx512m");
         args.add("-jar");
@@ -102,13 +109,111 @@ public final class McpSetup {
             servers.add(NAME, entry);
             JsonObject snippet = new JsonObject();
             snippet.add("mcpServers", servers);
-            writeIfChanged(dir.resolve("claude_desktop_config_snippet.json"),
-                    PRETTY.toJson(snippet).getBytes(StandardCharsets.UTF_8));
+            Path file = dir.resolve("claude_desktop_config_snippet.json");
+            String before = Files.isRegularFile(file) ? Files.readString(file, StandardCharsets.UTF_8) : null;
+            if (writeIfChanged(file, PRETTY.toJson(snippet).getBytes(StandardCharsets.UTF_8))
+                    && before != null && !before.contains(PRETTY.toJson(program.toString()))) {
+                messages.add("the MCP server now runs on " + program + "; Claude Desktop users: copy the \""
+                        + NAME + "\" entry from " + file + " into your config again");
+            }
         } catch (IOException e) {
             messages.add("!could not write the Claude Desktop snippet: " + e);
         }
-        if (register) register(instance.resolve(".mcp.json"), entry, messages);
+        if (register) register(instance.resolve(".mcp.json"), entry, java, dir, messages);
         return messages;
+    }
+
+    /**
+     * The copy of the game's Java in dir/java, made or brought up to date, or the game's Java if there is
+     * no copy. Its path stays the same, so a Claude Desktop config keeps working. An outdated copy that
+     * something still runs is left in use and replaced at a later start.
+     */
+    private static Path copyJava(Path dir, Path java, List<String> messages) {
+        Path copy = dir.resolve("java");
+        Path program = copy.resolve(java.getParent().getParent().relativize(java));
+        removeLeftovers(dir);
+        boolean there = Files.isRegularFile(program);
+        Path temp = null;
+        try {
+            // A Java reached through a link is copied from where it really is.
+            Path home = java.getParent().getParent().toRealPath();
+            if (there && sameJava(home, copy)) return program;
+            // The new copy is made first, beside the old one, so a working Java stays in place if it fails.
+            temp = Files.createTempDirectory(dir, "java-copying-");
+            try (Stream<Path> files = Files.walk(home)) {
+                for (Path from : (Iterable<Path>) files::iterator) {
+                    Path to = temp.resolve(home.relativize(from).toString());
+                    if (Files.isDirectory(from)) Files.createDirectories(to);
+                    else Files.copy(from, to);
+                }
+            }
+            if (!Files.isRegularFile(temp.resolve(copy.relativize(program)))) {
+                throw new IOException("the copy has no " + copy.relativize(program));
+            }
+            if (Files.exists(copy)) {
+                Path old = Files.createTempDirectory(dir, "removing-java-");
+                Files.delete(old);
+                try {
+                    // A folder that holds a running program cannot be renamed on Windows.
+                    Files.move(copy, old);
+                } catch (IOException inUse) {
+                    deleteTree(temp);
+                    if (there) return program; // outdated, but still a working Java
+                    throw inUse;
+                }
+                Files.move(temp, copy);
+                deleteTree(old);
+            } else {
+                Files.move(temp, copy);
+            }
+            messages.add("copied the game's Java to " + copy + " for the MCP server");
+            return program;
+        } catch (IOException | UncheckedIOException e) {
+            if (temp != null) deleteTree(temp);
+            if (Files.isRegularFile(program)) return program;
+            messages.add("!could not copy the game's Java to " + copy + ", so the MCP server runs on the game's "
+                    + "own, and the game launcher cannot update it while Claude is open: " + e);
+            return java;
+        }
+    }
+
+    /** Whether the copy is of the same Java: the same release file, and Java's classes of the same size. */
+    private static boolean sameJava(Path home, Path copy) {
+        try {
+            return Arrays.equals(Files.readAllBytes(home.resolve("release")), Files.readAllBytes(copy.resolve("release")))
+                    && Files.size(home.resolve("lib/modules")) == Files.size(copy.resolve("lib/modules"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Copies left half made, and old copies that could not be deleted at once. Nothing runs these. */
+    private static void removeLeftovers(Path dir) {
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path p : files.toList()) {
+                String name = p.getFileName().toString();
+                if (Files.isDirectory(p) && (name.startsWith("java-copying-") || name.startsWith("removing-java-"))) {
+                    deleteTree(p);
+                }
+            }
+        } catch (IOException e) {
+            // tried again at the next start
+        }
+    }
+
+    /** Deletes what it can; what is left is tried again at the next start. */
+    private static void deleteTree(Path root) {
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path p : files.sorted(Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // left for the next start
+                }
+            }
+        } catch (IOException | UncheckedIOException ignored) {
+            // left for the next start
+        }
     }
 
     private static boolean startable(String path) {
@@ -223,7 +328,7 @@ public final class McpSetup {
      * the entry. A file that cannot be understood, and an "mc-bridge" entry that someone else wrote,
      * are left alone. The old file is saved as .mcp.json.bak.
      */
-    private static void register(Path file, JsonObject entry, List<String> messages) {
+    private static void register(Path file, JsonObject entry, Path gameJava, Path dir, List<String> messages) {
         try {
             boolean exists = Files.exists(file);
             JsonObject config = new JsonObject();
@@ -242,7 +347,7 @@ public final class McpSetup {
             if (current == null || isOld(current)) {
                 wanted = entry;
             } else if (launcherArgument(current) >= 0) {
-                wanted = repaired(current.getAsJsonObject(), entry);
+                wanted = repaired(current.getAsJsonObject(), entry, gameJava, dir);
             } else {
                 messages.add("left the \"" + NAME + "\" entry in " + file + " as it is: MC Bridge did not write it");
                 return;
@@ -285,13 +390,27 @@ public final class McpSetup {
         return -1;
     }
 
-    /** The player's entry with the launcher path set right, and the Java program if theirs is gone. */
-    private static JsonObject repaired(JsonObject current, JsonObject entry) {
+    /**
+     * The player's entry with the launcher path set right, and the Java program if theirs is gone or is
+     * one that MC Bridge chose: the game's own Java, or a copy in the mcbridge folder.
+     */
+    private static JsonObject repaired(JsonObject current, JsonObject entry, Path gameJava, Path dir) {
         JsonObject o = current.deepCopy();
         int at = launcherArgument(o);
         o.getAsJsonArray("args").set(at, entry.getAsJsonArray("args").get(2));
-        if (isMissingProgram(o.get("command"))) o.add("command", entry.get("command"));
+        JsonElement command = o.get("command");
+        if (isMissingProgram(command) || isOurProgram(command, gameJava, dir)) o.add("command", entry.get("command"));
         return o;
+    }
+
+    private static boolean isOurProgram(JsonElement command, Path gameJava, Path dir) {
+        if (command == null || !command.isJsonPrimitive()) return false;
+        try {
+            Path p = Path.of(command.getAsString()).toAbsolutePath().normalize();
+            return p.equals(gameJava.toAbsolutePath().normalize()) || p.startsWith(dir);
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     /** A bare name such as "java" is looked up when it runs, so only a full path can be seen to be gone. */
