@@ -95,7 +95,13 @@ final class Inspector {
         int minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
         int minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
         int minZ = Math.min(z1, z2), maxZ = Math.max(z1, z2);
-        long volume = (long) (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
+        // In long: an int span wraps around for a box wider than 2^31 and would pass the cap.
+        // Each axis is checked first, or three spans of 2^32 multiply to 0 in a long too.
+        long xSpan = (long) maxX - minX + 1, ySpan = (long) maxY - minY + 1, zSpan = (long) maxZ - minZ + 1;
+        if (xSpan > MAX_REGION_VOLUME || ySpan > MAX_REGION_VOLUME || zSpan > MAX_REGION_VOLUME) {
+            throw new IllegalArgumentException("region too large: max " + MAX_REGION_VOLUME + " blocks");
+        }
+        long volume = xSpan * ySpan * zSpan;
         if (volume > MAX_REGION_VOLUME) {
             throw new IllegalArgumentException("region too large: " + volume + " blocks, max " + MAX_REGION_VOLUME);
         }
@@ -105,10 +111,11 @@ final class Inspector {
         int unloaded = 0;
         boolean beTruncated = false;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    m.set(x, y, z);
+        // long counters: with maxX == Integer.MAX_VALUE an int x <= maxX never turns false.
+        for (long x = minX; x <= maxX; x++) {
+            for (long y = minY; y <= maxY; y++) {
+                for (long z = minZ; z <= maxZ; z++) {
+                    m.set((int) x, (int) y, (int) z);
                     if (!isLoaded(lvl, m)) {
                         unloaded++;
                         continue;
