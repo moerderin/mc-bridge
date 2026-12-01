@@ -49,7 +49,7 @@ final class Tools {
         tools.put("recipe_type_summary", a -> mod.get("/recipes", params().put("summary", "1"), 10));
         copying("search_items", "/search_items", 10, "query", "tag", "mod", "limit", "offset");
         tools.put("how_to_make", a -> mod.get("/how_to_make", required(a, "item"), 10));
-        tools.put("what_uses", a -> mod.get("/what_uses", required(a, "item"), 10));
+        tools.put("what_uses", a -> mod.get("/what_uses", required(a, "item").copy(a, "offset", "limit"), 10));
         copying("read_ae2", "/ae2", 10, "section", "filter", "offset", "limit");
 
         simple("server_status", "/server_status", 10);
