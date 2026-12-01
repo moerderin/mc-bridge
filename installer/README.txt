@@ -6,7 +6,8 @@ recipes, quests, AE2 screens, screenshots, logs and crash reports), highlight
 blocks for you and, when you ask, control your character.
 
 It is one file: a Forge mod that also contains the MCP server Claude talks
-to. The server runs on the Java that runs your game; nothing else is needed.
+to. The server runs on a copy of the Java that runs your game; nothing else
+is needed.
 The mod is optional on servers (see below).
 
 You need
@@ -32,12 +33,18 @@ server):
                                         a copy of the mod: the MCP server
   <instance>\mcbridge\gson-<code>.jar   a library it needs
   <instance>\mcbridge\mcp-current.txt   which of these the launcher uses
+  <instance>\mcbridge\java\            a copy of the game's Java (about
+                                        90 MB) that runs the MCP server, so
+                                        the game launcher can update its
+                                        own Java while Claude is open; it is
+                                        replaced when that Java changes
   <instance>\mcbridge\claude_desktop_config_snippet.json
   <instance>\.mcp.json                  the "mc-bridge" entry (other servers
                                         in it are kept; the old file is saved
                                         as .mcp.json.bak)
 You may change the "mc-bridge" entry, for example its memory limit: the mod
-only corrects the launcher path, and the Java path if that program is gone. To
+only corrects the launcher path, and the Java path if that program is gone
+or is one the mod chose (the game's Java or a copy in mcbridge). To
 keep the mod away from .mcp.json, set "setUpClaude = false" in
 <instance>\config\mcbridge-client.toml. An "mc-bridge" entry that starts
 something else is left alone.
@@ -63,6 +70,11 @@ After an update
 Start the game, then restart Claude. Until then Claude keeps running the old
 server; "check the game status" says so. The configuration stays the same, also
 for Claude Desktop. Old copies are removed once nothing uses them.
+
+Coming from 0.13.0 or older with Claude Desktop: copy the "mc-bridge" entry
+from the snippet again. Its command is now <instance>\mcbridge\java\bin\java.exe
+instead of the game's own Java, which the game launcher could not update while
+Claude was open.
 
 If the instance path holds a ";" or characters your Windows language cannot
 show, the server only works with Claude Code opened in the instance folder.
