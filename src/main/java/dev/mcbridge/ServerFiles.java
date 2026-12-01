@@ -25,10 +25,9 @@ final class ServerFiles {
     private static final int MAX_TAIL_BYTES = 8 * 1024 * 1024;
     private static final int MAX_TEXT_CHARS = 60_000;
     private static final int MAX_REPORTS = 20;
-    private static final String OCTET = "(?:25[0-5]|2[0-4]\\d|[01]?\\d?\\d)";
-    // Same rule as the MCP server's Util.maskIps: not inside a version number or file name.
+    // Same rule as the MCP server's Util.maskIps: not inside a .jar file name.
     private static final Pattern IPV4 =
-            Pattern.compile("(?<![\\w.+-])(?:" + OCTET + "\\.){3}" + OCTET + "(?![\\w+-]|\\.\\d)");
+            Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b(?![\\w.+-]*\\.jar\\b)");
     private static final Pattern ENTRY_START = Pattern.compile("^\\[[^\\]]*\\d{2}:\\d{2}:\\d{2}[^\\]]*\\].*");
     private static final Pattern CRASH_NAME = Pattern.compile("crash-[A-Za-z0-9_.-]+\\.txt");
 
