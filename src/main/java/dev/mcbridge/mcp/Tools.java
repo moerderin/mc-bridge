@@ -88,6 +88,10 @@ final class Tools {
         simple("client_performance", "/performance", 10);
         simple("server_performance", "/server_performance", 20);
         tools.put("control_player", this::control);
+        // Longer than the 20s the mod waits for the game.
+        tools.put("java_reflect", a -> mod.post("/reflect", required(a, "op").put("request", a.toString()), 30));
+        // Longer than the longest sequence the mod waits for.
+        tools.put("use_screen", a -> mod.post("/screen_input", required(a, "steps").copy(a, "image_width"), 75));
         tools.put("stop_player", a -> mod.post("/control", params().put("stop", "1"), 10));
         tools.put("send_chat", a -> mod.post("/chat", required(a, "message"), 80));
         copying("take_screenshot", "/screenshot", 20, "width");

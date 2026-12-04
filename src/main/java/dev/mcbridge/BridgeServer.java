@@ -152,6 +152,8 @@ public final class BridgeServer {
                 case "/item_info" -> out = onMain(() -> Inspector.itemInfo(q));
                 case "/command" -> out = CommandRunner.run(q.get("cmd"));
                 case "/control" -> out = Controller.run(q);
+                case "/screen_input" -> out = ScreenInput.run(q);
+                case "/reflect" -> out = Reflect.run(q);
                 case "/screenshot" -> out = ScreenCapture.take(q);
                 case "/chat" -> out = CommandRunner.chat(q.get("message"));
                 default -> {

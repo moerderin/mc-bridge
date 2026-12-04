@@ -73,6 +73,11 @@ Check `<instance>/logs/latest.log` for lines containing `MC Bridge`.
 
 ## Using it afterwards
 - Check the game and its files before answering questions about recipes or blocks.
+- `java_reflect` can run any Java code path in the game with the user's rights.
+  Use it only for what the user asked, look before you call or set, and never
+  read or reveal tokens or passwords.
+- `use_screen` clicks and types in menus at once. Use it only for what the user
+  asked, and check each result with a screenshot.
 - `control_player` acts immediately, with no in-game approval. Use it only when the
   user asks for that action, in short steps, and check the result. They can stop it
   with Backspace; `stop_player` also stops it.

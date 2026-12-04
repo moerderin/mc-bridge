@@ -86,6 +86,22 @@ What it can do to your game
     and break blocks. There is no Yes/No screen for this. Press Backspace in the
     game to stop it. Your character can get hurt. If your Claude app asks before
     using a tool, think before always allowing control_player.
+  - MENUS: Claude can click, scroll, type and press keys in any screen, so it
+    can craft, move or throw away items, change settings or disconnect. There
+    is no Yes/No screen for this, and it can also press the buttons of the
+    askInGame screen described below. Press Backspace in the game to stop it.
+    If your Claude app asks before using a tool, think before always allowing
+    use_screen.
+  - JAVA: java_reflect lets Claude look into and call any Java code in your
+    running game. That means it can do anything the game itself can on your
+    PC: read, change and delete files, run programs and reach your Minecraft
+    login token. There is no Yes/No screen, and askInGame does not limit it.
+    Text other people write in the game could try to trick Claude into misusing
+    it. Holding Backspace refuses new calls but cannot interrupt one. If your
+    Claude app asks before using a tool, think before always allowing it.
+    Readable Minecraft names are optional: put an SRG-to-official TSRG file at
+    <instance>\mcbridge
+ames.tsrg.
   - COMMANDS, chat messages, changes to and deletion of server files, mod
     uploads and server restarts (see below) happen at once. The mod does not
     ask. Claude is told to be wary of anything that changes something and to

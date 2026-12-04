@@ -60,11 +60,15 @@ final class Controller {
         MinecraftForge.EVENT_BUS.addListener(Controller::onTick);
     }
 
+    static boolean isBusy() {
+        return current != null;
+    }
+
     /** Runs one action and returns when it has finished. Called from the HTTP thread. */
     static JsonObject run(Map<String, String> q) throws Exception {
         if ("1".equals(q.get("stop"))) {
             return BridgeServer.onMain(() -> {
-                boolean was = current != null;
+                boolean was = ScreenInput.cancel("stopped by request") | current != null;
                 finish("stopped by request");
                 JsonObject o = state();
                 o.addProperty("stopped_an_action", was);
@@ -91,7 +95,9 @@ final class Controller {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         if (p == null || mc.level == null) throw new IllegalArgumentException("not in a world");
-        if (current != null) throw new IllegalArgumentException("another action is running; stop it first");
+        if (current != null || ScreenInput.isBusy()) {
+            throw new IllegalArgumentException("another action is running; stop it first");
+        }
         if (mc.screen instanceof PauseScreen) mc.setScreen(null);
         if (mc.screen != null) throw new IllegalArgumentException("close the open screen in the game first");
         if (!p.isAlive()) throw new IllegalArgumentException("the player is dead");
